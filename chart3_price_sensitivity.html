@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bond Portfolio – Price Sensitivity</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8f7f4; color: #1a1a18; padding: 2rem; }
+  .container { max-width: 860px; margin: 0 auto; background: #fff; border-radius: 12px; border: 1px solid #e0dfd8; padding: 2rem; }
+  h1 { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { font-size: 13px; color: #73726c; margin-bottom: 1.5rem; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 1.25rem; }
+  .card { background: #f1efe8; border-radius: 8px; padding: 0.85rem; }
+  .card-info { background: #E6F1FB; border-radius: 8px; padding: 0.85rem; }
+  .card-label { font-size: 11px; color: #73726c; margin-bottom: 3px; }
+  .card-label-info { font-size: 11px; color: #185FA5; margin-bottom: 3px; }
+  .card-value { font-size: 20px; font-weight: 600; }
+  .btn-row { display: flex; gap: 8px; margin-bottom: 1.25rem; flex-wrap: wrap; }
+  .view-btn { font-size: 12px; padding: 5px 14px; cursor: pointer; border-radius: 8px; border: 1px solid #d3d1c7; background: transparent; color: #73726c; transition: all .15s; }
+  .view-btn.active { background: #E6F1FB; color: #185FA5; border-color: #85B7EB; font-weight: 500; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; font-size: 11px; color: #73726c; }
+  .legend span { display: flex; align-items: center; gap: 4px; }
+  .leg-line { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+  .chart-wrap { position: relative; width: 100%; height: 340px; margin-bottom: 1rem; }
+  .insight { font-size: 12px; color: #73726c; background: #f8f7f4; border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; line-height: 1.6; }
+  .formula { font-size: 12px; color: #73726c; background: #f8f7f4; border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; line-height: 1.7; }
+  .formula strong { color: #1a1a18; }
+  .download-btn { display: inline-flex; align-items: center; gap: 8px; background: #1a1a18; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .download-btn:hover { background: #333; }
+  .footer { font-size: 11px; color: #aaa; margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Bond Portfolio — Price Sensitivity Analysis</h1>
+  <p class="subtitle">ΔP/P ≈ −ModDur × Δy + ½ × Convexity × (Δy)² · Settlement 46148 · Weights: 8% each (BTP, Bund, UST), 7% (Intesa, Nestlé), 6% (BTP Green, Engie)</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="card-label">Portfolio at −2%</div>
+      <div class="card-value" style="color:#1D9E75" id="card-neg">—</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Portfolio at +2%</div>
+      <div class="card-value" style="color:#E24B4A" id="card-pos">—</div>
+    </div>
+    <div class="card-info">
+      <div class="card-label-info">Convexity advantage</div>
+      <div class="card-value" style="color:#185FA5" id="card-adv">—</div>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <button class="view-btn active" id="btn-all"  onclick="showAll()">All bonds</button>
+    <button class="view-btn"        id="btn-port" onclick="showPortfolio()">Portfolio only</button>
+    <button class="view-btn"        id="btn-bund" onclick="showBund()">Bund vs Engie</button>
+  </div>
+
+  <div class="legend" id="legend"></div>
+
+  <div class="chart-wrap">
+    <canvas id="sensChart" role="img" aria-label="Price sensitivity chart showing percentage price change for each bond across rate scenarios from -2% to +2%">Price sensitivity per bond across rate scenarios.</canvas>
+  </div>
+
+  <div class="insight" id="insight"></div>
+
+  <div class="formula">
+    <strong>Formula:</strong> ΔP/P = −ModDur × Δy + ½ × Convexity × (Δy)²<br>
+    All curves are asymmetric: gains from falling rates always exceed losses from equivalent rising rates — this is the convexity benefit. The wider the curve bows upward, the higher the convexity.
+  </div>
+
+  <button class="download-btn" onclick="downloadChart()">↓ &nbsp;Download chart (PNG)</button>
+
+  <div class="footer">Bond Portfolio · Duration &amp; Convexity Analysis · Data as of settlement 46148</div>
+</div>
+
+<script>
+const scenarios = ['-2.0%','-1.5%','-1.0%','-0.5%','+0.5%','+1.0%','+1.5%','+2.0%'];
+const dyVals    = [-0.02,-0.015,-0.01,-0.005,0.005,0.01,0.015,0.02];
+
+const bonds = [
+  { name:'BTP 10Y Italy',     dur:3.7582, conv:16.7394, color:'#378ADD', dash:[] },
+  { name:'Bund 10Y Germany',  dur:7.5988, conv:73.8781, color:'#185FA5', dash:[] },
+  { name:'US Treasury 10Y',   dur:3.4952, conv:15.0324, color:'#639922', dash:[6,3] },
+  { name:'Intesa Sanpaolo',   dur:4.2943, conv:25.6150, color:'#D85A30', dash:[] },
+  { name:'Nestlé Finance',    dur:3.9620, conv:20.5039, color:'#7F77DD', dash:[4,4] },
+  { name:'BTP Green Italy',   dur:4.9243, conv:28.1327, color:'#1D9E75', dash:[] },
+  { name:'Engie Green Bond',  dur:2.6465, conv:9.7484,  color:'#BA7517', dash:[6,3] },
+  { name:'PORTFOLIO',         dur:4.441,  conv:27.906,  color:'#1a1a18', dash:[], width:3 },
+];
+const weights = [0.08,0.08,0.08,0.07,0.07,0.06,0.06];
+
+function sens(dy,d,c){ return (-d*dy + 0.5*c*dy*dy)*100; }
+
+function calcPortfolio(dy){
+  const tw = weights.reduce((a,b)=>a+b,0);
+  return weights.reduce((acc,w,i) => acc + w/tw * sens(dy,bonds[i].dur,bonds[i].conv), 0);
+}
+
+const pNeg2 = calcPortfolio(-0.02);
+const pPos2 = calcPortfolio(0.02);
+const adv   = pNeg2 + Math.abs(pPos2);
+
+document.getElementById('card-neg').textContent = '+'+pNeg2.toFixed(2)+'%';
+document.getElementById('card-pos').textContent = pPos2.toFixed(2)+'%';
+document.getElementById('card-adv').textContent = '+'+adv.toFixed(2)+'%';
+
+const ctx = document.getElementById('sensChart').getContext('2d');
+let chart = null;
+
+function buildDatasets(indices){
+  return indices.map(i=>({
+    label: bonds[i].name,
+    data: dyVals.map(dy => +sens(dy,bonds[i].dur,bonds[i].conv).toFixed(3)),
+    borderColor: bonds[i].color,
+    borderWidth: bonds[i].width||1.5,
+    borderDash: bonds[i].dash,
+    pointRadius: 3,
+    pointBackgroundColor: bonds[i].color,
+    tension: 0.3,
+    fill: false,
+  }));
+}
+
+function buildLegend(indices){
+  document.getElementById('legend').innerHTML = indices.map(i=>
+    `<span><span class="leg-line" style="background:${bonds[i].color};${bonds[i].dash.length?'border-top:2px dashed '+bonds[i].color+';background:none;':''}"></span>${bonds[i].name}</span>`
+  ).join('');
+}
+
+function setActive(id){ ['btn-all','btn-port','btn-bund'].forEach(b=>{ document.getElementById(b).classList.toggle('active', b===id); }); }
+
+function render(indices, insight){
+  buildLegend(indices);
+  document.getElementById('insight').textContent = insight;
+  if(chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type:'line',
+    data:{ labels:scenarios, datasets:buildDatasets(indices) },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:c=>' '+c.dataset.label+': '+(c.parsed.y>=0?'+':'')+c.parsed.y.toFixed(2)+'%' } } },
+      scales:{
+        x:{ ticks:{color:'#888780',autoSkip:false}, grid:{color:'rgba(136,135,128,0.12)'}, title:{display:true,text:'Rate change (Δy)',color:'#888780',font:{size:12}} },
+        y:{ ticks:{color:'#888780',callback:v=>(v>=0?'+':'')+v.toFixed(0)+'%'}, grid:{color:'rgba(136,135,128,0.12)'}, title:{display:true,text:'Price change (ΔP/P)',color:'#888780',font:{size:12}} }
+      },
+      animation:{duration:250}
+    }
+  });
+}
+
+function showAll(){
+  setActive('btn-all');
+  render([0,1,2,3,4,5,6,7],'All curves are asymmetric: the gain from a rate decline always exceeds the loss from an equivalent rate increase. The Bund (dark blue) shows the strongest curvature thanks to its convexity of 73.9 — the highest in the portfolio.');
+}
+function showPortfolio(){
+  setActive('btn-port');
+  render([7],'The weighted portfolio has Modified Duration 4.441 and Convexity 27.906. At −2% it gains '+pNeg2.toFixed(2)+'%; at +2% it loses '+Math.abs(pPos2).toFixed(2)+'%. The gap of '+adv.toFixed(2)+' percentage points is the real-world benefit of convexity over a pure duration estimate.');
+}
+function showBund(){
+  setActive('btn-bund');
+  render([1,6],'Bund (convexity 73.9) vs Engie (convexity 9.75): same portfolio, opposite extremes. The Bund curve bows significantly upward while Engie is nearly linear — illustrating exactly why holding a high-convexity bond adds asymmetric protection to the portfolio.');
+}
+
+showAll();
+
+function downloadChart(){
+  const link = document.createElement('a');
+  link.download = 'chart3_price_sensitivity.png';
+  link.href = document.getElementById('sensChart').toDataURL('image/png');
+  link.click();
+}
+</script>
+</body>
+</html>

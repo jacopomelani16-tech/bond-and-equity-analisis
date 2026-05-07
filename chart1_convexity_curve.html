@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bond Portfolio – Convexity vs Duration</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8f7f4; color: #1a1a18; padding: 2rem; }
+  .container { max-width: 860px; margin: 0 auto; background: #fff; border-radius: 12px; border: 1px solid #e0dfd8; padding: 2rem; }
+  h1 { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+  .subtitle { font-size: 13px; color: #73726c; margin-bottom: 1.5rem; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 1.5rem; }
+  .card { background: #f1efe8; border-radius: 8px; padding: 0.85rem; }
+  .card-label { font-size: 11px; color: #73726c; margin-bottom: 3px; }
+  .card-value { font-size: 20px; font-weight: 600; }
+  .slider-row { display: flex; align-items: center; gap: 12px; margin-bottom: 1.5rem; font-size: 13px; color: #73726c; }
+  .slider-row input[type=range] { flex: 1; accent-color: #378ADD; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 10px; font-size: 12px; color: #73726c; }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .leg-line { width: 20px; height: 3px; border-radius: 2px; display: inline-block; }
+  .chart-wrap { position: relative; width: 100%; height: 320px; margin-bottom: 1.5rem; }
+  .formula { font-size: 12px; color: #73726c; background: #f8f7f4; border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; line-height: 1.7; }
+  .formula strong { color: #1a1a18; }
+  .download-btn { display: inline-flex; align-items: center; gap: 8px; background: #1a1a18; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 13px; font-weight: 500; cursor: pointer; text-decoration: none; }
+  .download-btn:hover { background: #333; }
+  .footer { font-size: 11px; color: #aaa; margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Bond Portfolio — Convexity vs Duration</h1>
+  <p class="subtitle">Price sensitivity analysis · Settlement 46148 · Portfolio weighted average: Duration 4.441 · Convexity 27.906</p>
+
+  <div class="cards">
+    <div class="card">
+      <div class="card-label">Rate change (Δy)</div>
+      <div class="card-value" id="dy-val">+1.0%</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Duration only</div>
+      <div class="card-value" style="color:#E24B4A" id="dur-val">−4.44%</div>
+    </div>
+    <div class="card">
+      <div class="card-label">With convexity</div>
+      <div class="card-value" style="color:#1D9E75" id="conv-val">−4.30%</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Convexity benefit</div>
+      <div class="card-value" style="color:#378ADD" id="ben-val">+0.14%</div>
+    </div>
+  </div>
+
+  <div class="slider-row">
+    <span>−3%</span>
+    <input type="range" id="dy-slider" min="-3" max="3" step="0.1" value="1">
+    <span>+3%</span>
+  </div>
+
+  <div class="legend">
+    <span><span class="leg-line" style="background:#1D9E75;"></span> Actual price (with convexity)</span>
+    <span><span class="leg-line" style="border-top:2px dashed #E24B4A;background:none;"></span> Duration approximation (linear)</span>
+    <span><span style="width:12px;height:12px;background:#378ADD;display:inline-block;border-radius:2px;opacity:0.25;"></span> Convexity benefit</span>
+  </div>
+
+  <div class="chart-wrap">
+    <canvas id="convChart" role="img" aria-label="Price-yield curve: actual price (green) vs linear duration approximation (red)">Price-yield curve showing convexity benefit.</canvas>
+  </div>
+
+  <div class="formula">
+    <strong>Formula:</strong> ΔP/P = −ModDur × Δy + ½ × Convexity × (Δy)²<br>
+    The second term is always positive: convexity always helps — limiting losses when rates rise and amplifying gains when rates fall.<br>
+    <strong>Portfolio:</strong> Modified Duration = 4.441 · Convexity = 27.906
+  </div>
+
+  <button class="download-btn" onclick="downloadChart()">
+    ↓ &nbsp;Download chart (PNG)
+  </button>
+
+  <div class="footer">Bond Portfolio · Duration &amp; Convexity Analysis · Data as of settlement 46148</div>
+</div>
+
+<script>
+const D = 4.441, C = 27.906;
+function priceConv(dy) { return 100*(1 - D*dy + 0.5*C*dy*dy); }
+function priceDur(dy)  { return 100*(1 - D*dy); }
+
+const steps = 61;
+const dyArr = Array.from({length:steps},(_,i) => -0.03 + i*0.001);
+const labels = dyArr.map(d => (d*100).toFixed(1)+'%');
+const convData = dyArr.map(d => +priceConv(d).toFixed(4));
+const durData  = dyArr.map(d => +priceDur(d).toFixed(4));
+
+const ctx = document.getElementById('convChart').getContext('2d');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      { label:'With convexity', data:convData, borderColor:'#1D9E75', borderWidth:2.5, pointRadius:0, tension:0.4, fill:false },
+      { label:'Duration only',  data:durData,  borderColor:'#E24B4A', borderWidth:2,   borderDash:[6,4], pointRadius:0, tension:0, fill:false }
+    ]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label: c => c.dataset.label+': '+c.parsed.y.toFixed(2) } } },
+    scales:{
+      x:{ ticks:{autoSkip:true,maxTicksLimit:7,color:'#888780'}, grid:{color:'rgba(136,135,128,0.12)'}, title:{display:true,text:'Rate change (Δy)',color:'#888780',font:{size:12}} },
+      y:{ ticks:{color:'#888780',callback:v=>v.toFixed(1)}, grid:{color:'rgba(136,135,128,0.12)'}, title:{display:true,text:'Price (base 100)',color:'#888780',font:{size:12}} }
+    },
+    animation:{duration:0}
+  }
+});
+
+function update(dyPct) {
+  const dy = dyPct/100;
+  const cv = priceConv(dy), du = priceDur(dy);
+  const dC = cv-100, dD = du-100, ben = dC-dD;
+  const s = (v,d=2) => (v>=0?'+':'')+v.toFixed(d)+'%';
+  document.getElementById('dy-val').textContent  = (dyPct>=0?'+':'')+dyPct.toFixed(1)+'%';
+  document.getElementById('dur-val').textContent  = s(dD);
+  document.getElementById('dur-val').style.color  = dD>=0?'#1D9E75':'#E24B4A';
+  document.getElementById('conv-val').textContent = s(dC);
+  document.getElementById('conv-val').style.color = dC>=0?'#1D9E75':'#E24B4A';
+  document.getElementById('ben-val').textContent  = s(ben);
+}
+
+update(1.0);
+document.getElementById('dy-slider').addEventListener('input', function(){ update(parseFloat(this.value)); });
+
+function downloadChart() {
+  const link = document.createElement('a');
+  link.download = 'chart1_convexity_curve.png';
+  link.href = document.getElementById('convChart').toDataURL('image/png');
+  link.click();
+}
+</script>
+</body>
+</html>
